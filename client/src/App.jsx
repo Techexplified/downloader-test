@@ -1,4 +1,10 @@
 import { useState, useEffect, useRef } from "react";
+import ExportReportPage from "./components/ExportReportPage.jsx";
+import {
+  buildExportReportFromRun,
+  createSeedReports,
+  nowMs,
+} from "./services/exportReports.js";
 
 // ─── Trello MIME → friendly category ────────────────────────────────────────
 const FILE_TYPES = {
@@ -1135,7 +1141,18 @@ function downloadBlob(content, filename, mimeType) {
 }
 
 // ─── Downloader Screen ────────────────────────────────────────────────────────
-function DownloaderScreen({ attachments, board, token, loadError }) {
+function DownloaderScreen({
+  attachments,
+  board,
+  token,
+  loadError,
+  activeTab,
+  onTabChange,
+  reports,
+  selectedReportId,
+  onSelectReport,
+  onExportComplete,
+}) {
   // The list of types included in the download. Every type starts included and
   // each checkbox independently adds or removes its own type, so any
   // combination stays visibly checked — no entry can shadow another.
@@ -1336,6 +1353,7 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
     setError(null);
     setProgress(0);
     setDownloading(true);
+    const startedAt = nowMs();
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -1385,6 +1403,19 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
 
       setProgress(100);
       pdf.save("trello-images.pdf");
+      onExportComplete?.(
+        buildExportReportFromRun({
+          boardId: board.id,
+          boardName: board.name,
+          items: imagesOnly,
+          format: "PDF",
+          fileName: "trello-images.pdf",
+          folderStructure: "Flat",
+          durationSeconds: Math.round((nowMs() - startedAt) / 1000),
+          isFiltered: filtersActive || excludedIds.length > 0,
+          getCategory,
+        }),
+      );
     } catch (err) {
       if (err.name !== "AbortError")
         setError("PDF creation failed: " + err.message);
@@ -1402,6 +1433,19 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
     setError(null);
     const csv = buildManifestCsv(selected);
     downloadBlob(csv, "trello-attachments-manifest.csv", "text/csv;charset=utf-8");
+    onExportComplete?.(
+      buildExportReportFromRun({
+        boardId: board.id,
+        boardName: board.name,
+        items: selected,
+        format: "CSV",
+        fileName: "trello-attachments-manifest.csv",
+        folderStructure: "Manifest",
+        durationSeconds: 1,
+        isFiltered: filtersActive || excludedIds.length > 0,
+        getCategory,
+      }),
+    );
   };
 
   const handleDownloadIndex = () => {
@@ -1412,6 +1456,19 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
     setError(null);
     const html = buildIndexHtml(selected);
     downloadBlob(html, "trello-attachments-index.html", "text/html;charset=utf-8");
+    onExportComplete?.(
+      buildExportReportFromRun({
+        boardId: board.id,
+        boardName: board.name,
+        items: selected,
+        format: "HTML",
+        fileName: "trello-attachments-index.html",
+        folderStructure: "By List / Card",
+        durationSeconds: 1,
+        isFiltered: filtersActive || excludedIds.length > 0,
+        getCategory,
+      }),
+    );
   };
 
   const handleDownload = async () => {
@@ -1425,6 +1482,7 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
     setError(null);
     setProgress(0);
     setDownloading(true);
+    const startedAt = nowMs();
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -1506,6 +1564,27 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      const folderStructure =
+        splitByList && splitByCard
+          ? "By List / Card"
+          : splitByList
+            ? "By List"
+            : splitByCard
+              ? "By Card"
+              : "Flat";
+      onExportComplete?.(
+        buildExportReportFromRun({
+          boardId: board.id,
+          boardName: board.name,
+          items: selected,
+          format: "ZIP",
+          fileName: "trello-attachments.zip",
+          folderStructure,
+          durationSeconds: Math.round((nowMs() - startedAt) / 1000),
+          isFiltered: filtersActive || excludedIds.length > 0,
+          getCategory,
+        }),
+      );
     } catch (err) {
       if (err.name !== "AbortError") {
         setError("Download failed: " + err.message);
@@ -1536,8 +1615,66 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
         {/* ── Top teal accent border ── */}
         <div style={s.topAccent} />
 
-        {/* ── Body ── */}
-        <div className="dl-scroll" style={s.body}>
+        {/* ── Sidebar + Main Workspace ── */}
+        <div style={s.workspace}>
+          <aside style={s.sidebar} aria-label="Primary navigation">
+            <div style={s.sidebarLabel}>Menu</div>
+            <button
+              type="button"
+              onClick={() => onTabChange("home")}
+              style={{
+                ...s.navItem,
+                ...(activeTab === "home" ? s.navItemActive : null),
+              }}
+            >
+              <span style={s.navIcon}>🏠</span>
+              <span style={{ flex: 1, textAlign: "left" }}>Home</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTabChange("export-report")}
+              style={{
+                ...s.navItem,
+                ...(activeTab === "export-report" ? s.navItemActive : null),
+              }}
+            >
+              <span style={s.navIcon}>📊</span>
+              <span style={{ flex: 1, textAlign: "left" }}>Export Report</span>
+              {reports.length > 0 && (
+                <span
+                  style={{
+                    ...s.navBadge,
+                    ...(activeTab === "export-report"
+                      ? s.navBadgeActive
+                      : null),
+                  }}
+                >
+                  {reports.length}
+                </span>
+              )}
+            </button>
+
+            <div style={s.sidebarFooter}>
+              <div style={s.sidebarBoardLabel}>Active Board</div>
+              <div style={s.sidebarBoardName} title={board.name || "Product Board"}>
+                {board.name || "Product Board"}
+              </div>
+            </div>
+          </aside>
+
+          <main style={s.mainPane}>
+            {activeTab === "export-report" ? (
+              <ExportReportPage
+                boardName={board.name || "Product Board"}
+                reports={reports}
+                selectedReportId={selectedReportId}
+                onSelectReport={onSelectReport}
+                onBackToHome={() => onTabChange("home")}
+              />
+            ) : (
+              <>
+                {/* ── Body ── */}
+                <div className="dl-scroll" style={s.body}>
           {/* Count */}
           <div style={{ marginBottom: 16 }}>
             <p style={s.superLabel}>You are about to download</p>
@@ -1923,6 +2060,10 @@ function DownloaderScreen({ attachments, board, token, loadError }) {
             </button>
           )}
         </div>
+              </>
+            )}
+          </main>
+        </div>
       </div>
 
       {/* ── Preview popup ── overlays the panel rather than expanding it, so a
@@ -2088,11 +2229,16 @@ export default function App() {
   const [attachments, setAttachments] = useState([]);
   // Board facets backing the advanced filters (lists, labels, members, cards).
   const [board, setBoard] = useState({
+    id: "",
+    name: "",
     lists: [],
     labels: [],
     members: [],
     cards: [],
   });
+  const [activeTab, setActiveTab] = useState("home");
+  const [reports, setReports] = useState(() => createSeedReports("Product Board"));
+  const [selectedReportId, setSelectedReportId] = useState("exp_seed_1");
   const [token, setToken] = useState(null);
   const [initLoading, setInitLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -2136,11 +2282,23 @@ export default function App() {
       const key = import.meta.env.VITE_TRELLO_API_KEY;
       const tok = await trello.getRestApi().getToken();
       setToken(tok);
-      const boardRef = await trello.board("id");
+      const boardRef = await trello.board("id", "name");
       const { attachments: atts, lists, labels, members, cards } =
         await fetchBoardAttachments(boardRef.id, key, tok);
       setAttachments(atts);
-      setBoard({ lists, labels, members, cards });
+      setBoard({
+        id: boardRef.id,
+        name: boardRef.name || "Current Board",
+        lists,
+        labels,
+        members,
+        cards,
+      });
+      setReports((prev) =>
+        prev.some((r) => !r.isMock)
+          ? prev
+          : createSeedReports(boardRef.name || "Current Board"),
+      );
       setError(null);
     } catch (err) {
       // A stored token stays "authorized" even after it stops working — most
@@ -2249,12 +2407,23 @@ export default function App() {
         message={error}
       />
     );
+  const handleExportComplete = (newReport) => {
+    setReports((prev) => [newReport, ...prev]);
+    setSelectedReportId(newReport.id);
+  };
+
   return (
     <DownloaderScreen
       attachments={attachments}
       board={board}
       token={token}
       loadError={error}
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      reports={reports}
+      selectedReportId={selectedReportId}
+      onSelectReport={setSelectedReportId}
+      onExportComplete={handleExportComplete}
     />
   );
 }
@@ -2314,6 +2483,99 @@ const s = {
     height: 2,
     background: "linear-gradient(90deg, #23B5B5, #38bdf8, transparent)",
     flexShrink: 0,
+  },
+
+  // ── Sidebar + Main Workspace ──
+  workspace: {
+    display: "flex",
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+  },
+  sidebar: {
+    width: 210,
+    flexShrink: 0,
+    background: "#0a1120",
+    borderRight: "1px solid rgba(255,255,255,0.07)",
+    display: "flex",
+    flexDirection: "column",
+    padding: "14px 10px",
+    gap: 4,
+  },
+  sidebarLabel: {
+    fontSize: 10,
+    fontWeight: 700,
+    textTransform: "uppercase",
+    letterSpacing: "0.08em",
+    color: "#475569",
+    padding: "0 10px 6px",
+  },
+  navItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    width: "100%",
+    padding: "9px 11px",
+    borderRadius: 9,
+    border: "1px solid transparent",
+    background: "transparent",
+    color: "#94a3b8",
+    fontSize: 13,
+    fontWeight: 600,
+    fontFamily: "inherit",
+    cursor: "pointer",
+    transition: "background 0.15s, color 0.15s, border-color 0.15s",
+  },
+  navItemActive: {
+    background: "rgba(35,181,181,0.14)",
+    borderColor: "rgba(35,181,181,0.4)",
+    color: "#5eead4",
+  },
+  navIcon: {
+    fontSize: 14,
+    lineHeight: 1,
+  },
+  navBadge: {
+    fontSize: 10,
+    fontWeight: 700,
+    padding: "1px 6px",
+    borderRadius: 999,
+    background: "rgba(255,255,255,0.08)",
+    color: "#94a3b8",
+  },
+  navBadgeActive: {
+    background: "#23B5B5",
+    color: "#04141a",
+  },
+  sidebarFooter: {
+    marginTop: "auto",
+    padding: "10px 11px",
+    borderRadius: 9,
+    background: "rgba(255,255,255,0.025)",
+    border: "1px solid rgba(255,255,255,0.06)",
+  },
+  sidebarBoardLabel: {
+    fontSize: 9.5,
+    fontWeight: 700,
+    textTransform: "uppercase",
+    letterSpacing: "0.07em",
+    color: "#475569",
+  },
+  sidebarBoardName: {
+    fontSize: 12,
+    fontWeight: 600,
+    color: "#cbd5e1",
+    marginTop: 2,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  mainPane: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
   },
 
   // ── Body ── the only scrolling region; `.dl-scroll` supplies overflow-y
