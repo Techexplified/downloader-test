@@ -1,10 +1,15 @@
 import { useState, useEffect, useRef } from "react";
 import ExportReportPage from "./components/ExportReportPage.jsx";
+import DuplicateSummaryPage from "./components/DuplicateSummaryPage.jsx";
 import {
   buildExportReportFromRun,
   createSeedReports,
   nowMs,
 } from "./services/exportReports.js";
+import {
+  createSeedDuplicates,
+  findDuplicateGroups,
+} from "./services/duplicateSummary.js";
 
 // ─── Trello MIME → friendly category ────────────────────────────────────────
 const FILE_TYPES = {
@@ -548,7 +553,7 @@ function FormatDropdown({ value, onChange, imagesAvailable, aside }) {
   );
 }
 
-function Toggle({ label, checked, onChange }) {
+function Toggle({ label, checked, onChange, action }) {
   return (
     <label style={s.toggleRow}>
       <span
@@ -556,10 +561,12 @@ function Toggle({ label, checked, onChange }) {
           fontSize: 13,
           color: checked ? "#e2e8f0" : "#64748b",
           transition: "color 0.2s",
+          flex: 1,
         }}
       >
         {label}
       </span>
+      {action}
       <div
         onClick={() => onChange(!checked)}
         style={{
@@ -1595,6 +1602,12 @@ function DownloaderScreen({
     }
   };
 
+  const liveDuplicates = findDuplicateGroups(attachments, getCategory);
+  const usingMockDuplicates = !token && attachments.length === 0;
+  const duplicateGroups = usingMockDuplicates
+    ? createSeedDuplicates(board.name || "Product Board")
+    : liveDuplicates;
+
   const handleCancel = () => {
     abortRef.current?.abort();
     setDownloading(false);
@@ -1627,7 +1640,21 @@ function DownloaderScreen({
                 ...(activeTab === "home" ? s.navItemActive : null),
               }}
             >
-              <span style={s.navIcon}>🏠</span>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={s.navIcon}
+                aria-hidden="true"
+              >
+                <path d="M3 10.5 12 3l9 7.5" />
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+              </svg>
               <span style={{ flex: 1, textAlign: "left" }}>Home</span>
             </button>
             <button
@@ -1638,7 +1665,23 @@ function DownloaderScreen({
                 ...(activeTab === "export-report" ? s.navItemActive : null),
               }}
             >
-              <span style={s.navIcon}>📊</span>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={s.navIcon}
+                aria-hidden="true"
+              >
+                <path d="M3 3v18h18" />
+                <path d="M18 17V9" />
+                <path d="M13 17V5" />
+                <path d="M8 17v-3" />
+              </svg>
               <span style={{ flex: 1, textAlign: "left" }}>Export Report</span>
               {reports.length > 0 && (
                 <span
@@ -1650,6 +1693,45 @@ function DownloaderScreen({
                   }}
                 >
                   {reports.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onTabChange("duplicate-summary")}
+              style={{
+                ...s.navItem,
+                ...(activeTab === "duplicate-summary" ? s.navItemActive : null),
+              }}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={s.navIcon}
+                aria-hidden="true"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span style={{ flex: 1, textAlign: "left" }}>
+                Duplicate Summary
+              </span>
+              {duplicateGroups.length > 0 && (
+                <span
+                  style={{
+                    ...s.navBadge,
+                    ...(activeTab === "duplicate-summary"
+                      ? s.navBadgeActive
+                      : null),
+                  }}
+                >
+                  {duplicateGroups.length}
                 </span>
               )}
             </button>
@@ -1669,6 +1751,13 @@ function DownloaderScreen({
                 reports={reports}
                 selectedReportId={selectedReportId}
                 onSelectReport={onSelectReport}
+                onBackToHome={() => onTabChange("home")}
+              />
+            ) : activeTab === "duplicate-summary" ? (
+              <DuplicateSummaryPage
+                boardName={board.name || "Product Board"}
+                groups={duplicateGroups}
+                isMockData={usingMockDuplicates}
                 onBackToHome={() => onTabChange("home")}
               />
             ) : (
@@ -1980,6 +2069,23 @@ function DownloaderScreen({
               label="Skip duplicate files"
               checked={skipDuplicates}
               onChange={setSkipDuplicates}
+              action={
+                <button
+                  type="button"
+                  className="dl-ghost"
+                  style={s.viewDuplicatesBtn}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onTabChange("duplicate-summary");
+                  }}
+                >
+                  View duplicates
+                  {duplicateGroups.length > 0
+                    ? ` (${duplicateGroups.length})`
+                    : ""}
+                </button>
+              }
             />
           </div>
 
@@ -2532,8 +2638,7 @@ const s = {
     color: "#5eead4",
   },
   navIcon: {
-    fontSize: 14,
-    lineHeight: 1,
+    flexShrink: 0,
   },
   navBadge: {
     fontSize: 10,
@@ -3166,9 +3271,22 @@ const s = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
     padding: "9px 14px",
     borderBottom: "1px solid rgba(255,255,255,0.05)",
     cursor: "pointer",
+  },
+  viewDuplicatesBtn: {
+    background: "rgba(35,181,181,0.1)",
+    border: "1px solid rgba(35,181,181,0.3)",
+    color: "#5eead4",
+    borderRadius: 999,
+    padding: "3px 10px",
+    fontSize: 11,
+    fontWeight: 600,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    flexShrink: 0,
   },
   toggleTrack: {
     width: 32,
