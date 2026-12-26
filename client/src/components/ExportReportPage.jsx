@@ -406,7 +406,7 @@ const rs = {
   pageBody: {
     flex: 1,
     minHeight: 0,
-    padding: "18px 22px 16px",
+    padding: "14px 16px 12px",
   },
   emptyState: {
     height: "100%",
@@ -513,14 +513,15 @@ const rs = {
   historyRow: {
     display: "flex",
     alignItems: "center",
-    gap: 10,
+    flexWrap: "wrap",
+    gap: "4px 8px",
     width: "100%",
     padding: "7px 10px",
     borderRadius: 8,
     background: "rgba(255,255,255,0.02)",
     border: "1px solid rgba(255,255,255,0.05)",
     color: "#cbd5e1",
-    fontSize: 12,
+    fontSize: 11.5,
     fontFamily: "inherit",
     cursor: "pointer",
     textAlign: "left",
@@ -654,9 +655,9 @@ const rs = {
   // 3-Column Grid
   grid3: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-    gap: 12,
-    marginBottom: 14,
+    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+    gap: 10,
+    marginBottom: 12,
   },
   card: {
     background: "rgba(255,255,255,0.025)",
@@ -882,7 +883,7 @@ const rs = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "12px 22px",
+    padding: "10px 16px",
     background: "#0a1120",
     borderTop: "1px solid rgba(255,255,255,0.07)",
     flexShrink: 0,

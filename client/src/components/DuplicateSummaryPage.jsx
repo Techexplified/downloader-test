@@ -414,7 +414,7 @@ const ds = {
   pageBody: {
     flex: 1,
     minHeight: 0,
-    padding: "18px 22px 16px",
+    padding: "14px 16px 12px",
   },
   headerRow: {
     display: "flex",
@@ -514,9 +514,9 @@ const ds = {
   // Stats
   statsGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-    gap: 10,
-    marginBottom: 14,
+    gridTemplateColumns: "repeat(2, 1fr)",
+    gap: 8,
+    marginBottom: 12,
   },
   statCard: {
     background: "rgba(255,255,255,0.025)",
@@ -690,8 +690,8 @@ const ds = {
   },
   occTableHead: {
     display: "grid",
-    gridTemplateColumns: "1.1fr 1.6fr 1fr",
-    gap: 10,
+    gridTemplateColumns: "1fr 1.2fr 88px",
+    gap: 8,
     padding: "4px 6px 8px",
     fontSize: 10,
     fontWeight: 700,
@@ -702,12 +702,12 @@ const ds = {
   },
   occRow: {
     display: "grid",
-    gridTemplateColumns: "1.1fr 1.6fr 1fr",
-    gap: 10,
+    gridTemplateColumns: "1fr 1.2fr 88px",
+    gap: 8,
     alignItems: "center",
     padding: "8px 6px",
     borderBottom: "1px solid rgba(255,255,255,0.04)",
-    fontSize: 12,
+    fontSize: 11.5,
   },
   occListCell: {
     display: "flex",
@@ -807,7 +807,7 @@ const ds = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "12px 22px",
+    padding: "10px 16px",
     background: "#0a1120",
     borderTop: "1px solid rgba(255,255,255,0.07)",
     flexShrink: 0,

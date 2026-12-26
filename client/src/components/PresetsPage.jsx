@@ -311,7 +311,7 @@ const ps = {
   pageBody: {
     flex: 1,
     minHeight: 0,
-    padding: "18px 22px 16px",
+    padding: "14px 16px 12px",
   },
   headerRow: {
     display: "flex",
@@ -495,7 +495,7 @@ const ps = {
   },
   summaryGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+    gridTemplateColumns: "repeat(2, 1fr)",
     gap: 8,
     padding: "10px 12px",
     borderRadius: 9,
@@ -541,7 +541,7 @@ const ps = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "12px 22px",
+    padding: "10px 16px",
     background: "#0a1120",
     borderTop: "1px solid rgba(255,255,255,0.07)",
     flexShrink: 0,
