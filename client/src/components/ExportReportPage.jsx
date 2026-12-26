@@ -213,7 +213,7 @@ export default function ExportReportPage({
 
         {notice && <div style={rs.noticeBanner}>ℹ {notice}</div>}
 
-        {/* ── 3-Column Detail Grid ── */}
+        {/* ── 3-Row Detail Stack ── */}
         <div style={rs.grid3}>
           {/* Card 1: Export Details */}
           <div style={rs.card}>
@@ -232,7 +232,6 @@ export default function ExportReportPage({
                 icon="🏷"
                 label="ZIP File Name"
                 value={activeReport.fileName}
-                truncate
               />
               <DetailRow
                 icon="📅"
@@ -652,10 +651,10 @@ const rs = {
     fontSize: 12,
   },
 
-  // 3-Column Grid
+  // 3-Row Stack
   grid3: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+    gridTemplateColumns: "1fr",
     gap: 10,
     marginBottom: 12,
   },
@@ -718,6 +717,7 @@ const rs = {
     fontWeight: 600,
     textAlign: "right",
     minWidth: 0,
+    wordBreak: "break-word",
   },
 
   // Donut Chart
@@ -796,9 +796,7 @@ const rs = {
     fontWeight: 600,
   },
   treeRootName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    wordBreak: "break-word",
   },
   treeChildren: {
     display: "flex",
