@@ -74,6 +74,7 @@ export default function ExportReportPage({
   reports,
   selectedReportId,
   onSelectReport,
+  onSaveAsPreset,
   onBackToHome,
 }) {
   const [notice, setNotice] = useState(null);
@@ -324,11 +325,7 @@ export default function ExportReportPage({
               type="button"
               className="dl-ghost"
               style={rs.secondaryBtn}
-              onClick={() =>
-                showNotice(
-                  "Saving presets will be available once backend persistence is added.",
-                )
-              }
+              onClick={() => onSaveAsPreset?.()}
             >
               🔖 Save as Preset
             </button>

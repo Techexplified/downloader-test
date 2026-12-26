@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import ExportReportPage from "./components/ExportReportPage.jsx";
 import DuplicateSummaryPage from "./components/DuplicateSummaryPage.jsx";
+import PresetsPage from "./components/PresetsPage.jsx";
 import {
   buildExportReportFromRun,
   createSeedReports,
@@ -10,6 +11,12 @@ import {
   createSeedDuplicates,
   findDuplicateGroups,
 } from "./services/duplicateSummary.js";
+import {
+  buildPresetRecord,
+  deleteBoardPreset,
+  loadBoardPresets,
+  saveBoardPreset,
+} from "./services/presets.js";
 
 // ─── Trello MIME → friendly category ────────────────────────────────────────
 const FILE_TYPES = {
@@ -1159,6 +1166,9 @@ function DownloaderScreen({
   selectedReportId,
   onSelectReport,
   onExportComplete,
+  presets,
+  onSavePreset,
+  onDeletePreset,
 }) {
   // The list of types included in the download. Every type starts included and
   // each checkbox independently adds or removes its own type, so any
@@ -1188,6 +1198,10 @@ function DownloaderScreen({
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState(null);
   const [formatChoice, setFormatChoice] = useState("zip");
+  const [showSavePreset, setShowSavePreset] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const [presetToast, setPresetToast] = useState(null);
+  const toastTimerRef = useRef(null);
   const abortRef = useRef(null);
 
   const dateRange = getDateRange(datePreset, customFrom, customTo);
@@ -1614,6 +1628,71 @@ function DownloaderScreen({
     setProgress(0);
   };
 
+  const openSavePresetModal = () => {
+    setPresetName("");
+    setShowSavePreset(true);
+  };
+
+  const handleConfirmSavePreset = async (e) => {
+    e.preventDefault();
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    await onSavePreset?.({
+      name: trimmed,
+      config: {
+        selectedTypes,
+        datePreset,
+        customFrom,
+        customTo,
+        selectedLists,
+        selectedLabels,
+        selectedMembers,
+        selectedCard,
+        selectedDue,
+        splitByList,
+        splitByCard,
+        skipDuplicates,
+        formatChoice,
+      },
+    });
+    setShowSavePreset(false);
+    setPresetName("");
+    onTabChange("presets");
+  };
+
+  const handleApplyPreset = (preset) => {
+    const cfg = preset?.config || {};
+    setSelectedTypes(
+      Array.isArray(cfg.selectedTypes) && cfg.selectedTypes.length
+        ? cfg.selectedTypes
+        : ALL_TYPES,
+    );
+    setDatePreset(cfg.datePreset || "all");
+    setCustomFrom(cfg.customFrom || "");
+    setCustomTo(cfg.customTo || "");
+    setSelectedLists(Array.isArray(cfg.selectedLists) ? cfg.selectedLists : []);
+    setSelectedLabels(
+      Array.isArray(cfg.selectedLabels) ? cfg.selectedLabels : [],
+    );
+    setSelectedMembers(
+      Array.isArray(cfg.selectedMembers) ? cfg.selectedMembers : [],
+    );
+    setSelectedCard(cfg.selectedCard || "");
+    setSelectedDue(Array.isArray(cfg.selectedDue) ? cfg.selectedDue : []);
+    setSplitByList(!!cfg.splitByList);
+    setSplitByCard(!!cfg.splitByCard);
+    setSkipDuplicates(cfg.skipDuplicates !== false);
+    setFormatChoice(cfg.formatChoice || "zip");
+    setExcludedIds([]);
+    onTabChange("home");
+
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setPresetToast(preset.name);
+    toastTimerRef.current = setTimeout(() => {
+      setPresetToast(null);
+    }, 3200);
+  };
+
   return (
     <div style={s.page}>
       <div style={s.modal}>
@@ -1735,6 +1814,40 @@ function DownloaderScreen({
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => onTabChange("presets")}
+              style={{
+                ...s.navItem,
+                ...(activeTab === "presets" ? s.navItemActive : null),
+              }}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={s.navIcon}
+                aria-hidden="true"
+              >
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+              </svg>
+              <span style={{ flex: 1, textAlign: "left" }}>Presets</span>
+              {presets.length > 0 && (
+                <span
+                  style={{
+                    ...s.navBadge,
+                    ...(activeTab === "presets" ? s.navBadgeActive : null),
+                  }}
+                >
+                  {presets.length}
+                </span>
+              )}
+            </button>
 
             <div style={s.sidebarFooter}>
               <div style={s.sidebarBoardLabel}>Active Board</div>
@@ -1751,6 +1864,7 @@ function DownloaderScreen({
                 reports={reports}
                 selectedReportId={selectedReportId}
                 onSelectReport={onSelectReport}
+                onSaveAsPreset={openSavePresetModal}
                 onBackToHome={() => onTabChange("home")}
               />
             ) : activeTab === "duplicate-summary" ? (
@@ -1758,6 +1872,16 @@ function DownloaderScreen({
                 boardName={board.name || "Product Board"}
                 groups={duplicateGroups}
                 isMockData={usingMockDuplicates}
+                onBackToHome={() => onTabChange("home")}
+              />
+            ) : activeTab === "presets" ? (
+              <PresetsPage
+                board={board}
+                presets={presets}
+                allTypeCount={ALL_TYPES.length}
+                onApplyPreset={handleApplyPreset}
+                onDeletePreset={onDeletePreset}
+                onOpenSaveModal={openSavePresetModal}
                 onBackToHome={() => onTabChange("home")}
               />
             ) : (
@@ -2143,6 +2267,16 @@ function DownloaderScreen({
 
         {/* ── Action buttons (outside body, pinned to bottom) ── */}
         <div style={s.footer}>
+          {!downloading && (
+            <button
+              type="button"
+              className="dl-ghost"
+              style={s.savePresetBtn}
+              onClick={openSavePresetModal}
+            >
+              Save as Preset
+            </button>
+          )}
           <button
             style={{
               ...s.downloadBtn,
@@ -2171,6 +2305,85 @@ function DownloaderScreen({
           </main>
         </div>
       </div>
+
+      {/* ── Subtle "Preset applied" toast on Home ── */}
+      {presetToast && activeTab === "home" && (
+        <div style={s.presetToast} role="status" aria-live="polite">
+          <span style={s.presetToastCheck}>✓</span>
+          <span>
+            Preset <strong>{presetToast}</strong> applied
+          </span>
+        </div>
+      )}
+
+      {/* ── Save Preset modal ── */}
+      {showSavePreset && (
+        <div
+          className="dl-overlay"
+          style={s.overlay}
+          onClick={() => setShowSavePreset(false)}
+        >
+          <form
+            className="dl-popup"
+            style={s.saveModal}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save as Preset"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleConfirmSavePreset}
+          >
+            <div style={s.popupHeader}>
+              <div>
+                <div style={s.popupTitle}>Save as Preset</div>
+                <div style={s.previewSub}>
+                  Save your current filters, folder toggles, and format for this
+                  board.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="dl-ghost"
+                style={s.popupClose}
+                onClick={() => setShowSavePreset(false)}
+                aria-label="Close save preset modal"
+              >
+                ✕
+              </button>
+            </div>
+            <label style={s.saveLabel}>
+              <span>Preset name</span>
+              <input
+                type="text"
+                autoFocus
+                required
+                maxLength={60}
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="e.g. Weekly Design Assets"
+                style={s.saveInput}
+              />
+            </label>
+            <div style={s.saveModalFooter}>
+              <button
+                type="button"
+                className="dl-ghost"
+                style={s.backBtn}
+                onClick={() => setShowSavePreset(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="dl-btn"
+                style={s.popupDone}
+                disabled={!presetName.trim()}
+              >
+                Save Preset
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* ── Preview popup ── overlays the panel rather than expanding it, so a
           long file list never pushes the download controls out of reach. */}
@@ -2345,6 +2558,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [reports, setReports] = useState(() => createSeedReports("Product Board"));
   const [selectedReportId, setSelectedReportId] = useState("exp_seed_1");
+  const [presets, setPresets] = useState([]);
   const [token, setToken] = useState(null);
   const [initLoading, setInitLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -2358,6 +2572,8 @@ export default function App() {
           appName: "Downloader",
         });
         if (!trello) {
+          const localPresets = await loadBoardPresets(null, "local");
+          setPresets(localPresets);
           setAuthorized(true);
           setInitLoading(false);
           return;
@@ -2405,6 +2621,8 @@ export default function App() {
           ? prev
           : createSeedReports(boardRef.name || "Current Board"),
       );
+      const memberPresets = await loadBoardPresets(trello, boardRef.id);
+      setPresets(memberPresets);
       setError(null);
     } catch (err) {
       // A stored token stays "authorized" even after it stops working — most
@@ -2518,6 +2736,30 @@ export default function App() {
     setSelectedReportId(newReport.id);
   };
 
+  const handleSavePreset = async ({ name, config }) => {
+    const record = buildPresetRecord({
+      name,
+      boardId: board.id || "local",
+      boardName: board.name || "Product Board",
+      config,
+    });
+    const next = await saveBoardPreset(
+      tRef.current,
+      board.id || "local",
+      record,
+    );
+    setPresets(next);
+  };
+
+  const handleDeletePreset = async (presetId) => {
+    const next = await deleteBoardPreset(
+      tRef.current,
+      board.id || "local",
+      presetId,
+    );
+    setPresets(next);
+  };
+
   return (
     <DownloaderScreen
       attachments={attachments}
@@ -2530,6 +2772,9 @@ export default function App() {
       selectedReportId={selectedReportId}
       onSelectReport={setSelectedReportId}
       onExportComplete={handleExportComplete}
+      presets={presets}
+      onSavePreset={handleSavePreset}
+      onDeletePreset={handleDeletePreset}
     />
   );
 }
@@ -3435,5 +3680,82 @@ const s = {
     fontSize: 13,
     fontWeight: 600,
     cursor: "pointer",
+  },
+  savePresetBtn: {
+    background: "rgba(255,255,255,0.05)",
+    color: "#cbd5e1",
+    border: "1px solid rgba(255,255,255,0.12)",
+    borderRadius: 9,
+    padding: "10px 16px",
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    flexShrink: 0,
+  },
+  presetToast: {
+    position: "fixed",
+    bottom: 76,
+    right: 24,
+    zIndex: 60,
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "9px 14px",
+    borderRadius: 10,
+    background: "#0f2936",
+    border: "1px solid rgba(45,212,191,0.45)",
+    color: "#e2e8f0",
+    fontSize: 12.5,
+    boxShadow: "0 12px 30px rgba(0,0,0,0.45)",
+    animation: "popIn 0.16s cubic-bezier(.2,.8,.3,1)",
+  },
+  presetToastCheck: {
+    width: 18,
+    height: 18,
+    borderRadius: "50%",
+    background: "#2dd4bf",
+    color: "#042026",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 11,
+    fontWeight: 900,
+  },
+  saveModal: {
+    width: "100%",
+    maxWidth: 420,
+    background:
+      "linear-gradient(168deg, #13233d 0%, #0d1a2e 62%, #0b1626 100%)",
+    border: "1px solid rgba(255,255,255,0.09)",
+    borderRadius: 16,
+    boxShadow:
+      "0 32px 70px rgba(0,0,0,0.6), 0 0 0 1px rgba(35,181,181,0.12)",
+    padding: "18px 20px 16px",
+  },
+  saveLabel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+    fontSize: 11.5,
+    fontWeight: 600,
+    color: "#94a3b8",
+  },
+  saveInput: {
+    width: "100%",
+    background: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.12)",
+    borderRadius: 9,
+    color: "#f1f5f9",
+    padding: "10px 12px",
+    fontSize: 13,
+    fontFamily: "inherit",
+    outline: "none",
+  },
+  saveModalFooter: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 16,
   },
 };
