@@ -328,18 +328,6 @@ export default function ExportReportPage({
             >
               🔖 Save as Preset
             </button>
-            <button
-              type="button"
-              className="dl-ghost"
-              style={rs.secondaryBtn}
-              onClick={() =>
-                showNotice(
-                  "Scheduled exports will be available once the backend scheduler is added.",
-                )
-              }
-            >
-              🕒 Set up Scheduled Export 👑
-            </button>
           </div>
         </div>
       </div>

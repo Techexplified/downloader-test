@@ -19,6 +19,10 @@ export default function DuplicateSummaryPage({
   boardName,
   groups,
   isMockData,
+  excludedIds = [],
+  splitByList = false,
+  splitByCard = true,
+  onChooseKeptCopy,
   onBackToHome,
 }) {
   const [search, setSearch] = useState("");
@@ -26,6 +30,9 @@ export default function DuplicateSummaryPage({
   const [expandedIds, setExpandedIds] = useState(() =>
     groups.length ? [groups[0].id] : [],
   );
+  const [managingGroup, setManagingGroup] = useState(null);
+  const [pendingKeepId, setPendingKeepId] = useState("");
+  const [keptOverrides, setKeptOverrides] = useState({});
   const [notice, setNotice] = useState(null);
 
   const allLists = useMemo(() => {
@@ -83,6 +90,45 @@ export default function DuplicateSummaryPage({
     setTimeout(() => {
       setNotice((curr) => (curr === msg ? null : curr));
     }, 3500);
+  };
+
+  const getKeptId = (group) => {
+    if (keptOverrides[group.id]) return keptOverrides[group.id];
+    const notExcluded = group.occurrences.find(
+      (o) => !excludedIds.includes(o.id),
+    );
+    return (notExcluded || group.occurrences[0])?.id || "";
+  };
+
+  const openManageModal = (group) => {
+    setManagingGroup(group);
+    setPendingKeepId(getKeptId(group));
+  };
+
+  const handleSaveManage = () => {
+    if (!managingGroup || !pendingKeepId) return;
+    const chosen = managingGroup.occurrences.find(
+      (o) => o.id === pendingKeepId,
+    );
+    setKeptOverrides((prev) => ({
+      ...prev,
+      [managingGroup.id]: pendingKeepId,
+    }));
+    onChooseKeptCopy?.(managingGroup, pendingKeepId);
+    setManagingGroup(null);
+    if (chosen) {
+      showNotice(
+        `Keeping copy from "${chosen.listName} / ${chosen.cardName}" in the final export.`,
+      );
+    }
+  };
+
+  const formatFolderPath = (occ, fileName) => {
+    const parts = [];
+    if (splitByList) parts.push(occ.listName);
+    if (splitByCard) parts.push(occ.cardName);
+    parts.push(fileName);
+    return parts.join(" / ");
   };
 
   return (
@@ -313,20 +359,22 @@ export default function DuplicateSummaryPage({
                         </span>
                       </button>
 
-                      {expanded && (
+                      {expanded && (() => {
+                        const keptId = getKeptId(group);
+                        return (
                         <div style={ds.occurrencesWrap}>
                           <div style={ds.occTableHead}>
                             <span>List</span>
                             <span>Card</span>
                             <span style={{ textAlign: "right" }}>Uploaded</span>
                           </div>
-                          {group.occurrences.map((occ, idx) => (
+                          {group.occurrences.map((occ) => (
                             <div key={occ.id} style={ds.occRow}>
                               <div style={ds.occListCell}>
                                 <span style={ds.listBadge}>
                                   {occ.listName}
                                 </span>
-                                {idx === 0 && (
+                                {occ.id === keptId && (
                                   <span style={ds.originalTag}>Kept</span>
                                 )}
                               </div>
@@ -341,25 +389,21 @@ export default function DuplicateSummaryPage({
 
                           <div style={ds.occFooter}>
                             <span style={ds.occHint}>
-                              When &ldquo;Skip duplicate files&rdquo; is enabled
-                              on Home, only the first copy is included in the
-                              archive.
+                              Only the copy marked &ldquo;Kept&rdquo; will be
+                              included in the export.
                             </span>
                             <button
                               type="button"
                               className="dl-ghost"
                               style={ds.cleanupBtn}
-                              onClick={() =>
-                                showNotice(
-                                  "Server-side duplicate cleanup will be available once the backend is connected.",
-                                )
-                              }
+                              onClick={() => openManageModal(group)}
                             >
                               Manage copies
                             </button>
                           </div>
                         </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   );
                 })}
@@ -388,6 +432,104 @@ export default function DuplicateSummaryPage({
           Done
         </button>
       </div>
+
+      {/* ── Manage Copies Modal ── */}
+      {managingGroup && (
+        <div
+          className="dl-overlay"
+          style={ds.modalOverlay}
+          onClick={() => setManagingGroup(null)}
+        >
+          <div
+            className="dl-popup"
+            style={ds.modalCard}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Manage duplicate copies"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={ds.modalHeader}>
+              <div style={{ minWidth: 0 }}>
+                <div style={ds.modalTitle}>Choose Copy to Keep</div>
+                <div style={ds.modalSub} title={managingGroup.fileName}>
+                  {managingGroup.fileName} ·{" "}
+                  {formatBytesShort(managingGroup.fileSize)}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="dl-ghost"
+                style={ds.modalClose}
+                onClick={() => setManagingGroup(null)}
+                aria-label="Close manage copies modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={ds.modalHint}>
+              Select which location&apos;s copy to include in your final export.
+              Other copies will be excluded to match your folder structure.
+            </div>
+
+            <div className="dl-scroll" style={ds.modalList}>
+              {managingGroup.occurrences.map((occ) => {
+                const isSelected = pendingKeepId === occ.id;
+                return (
+                  <label
+                    key={occ.id}
+                    style={{
+                      ...ds.choiceRow,
+                      ...(isSelected ? ds.choiceRowActive : null),
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="kept-copy"
+                      checked={isSelected}
+                      onChange={() => setPendingKeepId(occ.id)}
+                      style={{ accentColor: "#23B5B5", margin: 0, flexShrink: 0 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={ds.choiceTop}>
+                        <span style={ds.listBadge}>{occ.listName}</span>
+                        <span style={ds.choiceCard} title={occ.cardName}>
+                          {occ.cardName}
+                        </span>
+                      </div>
+                      <div
+                        style={ds.choicePath}
+                        title={formatFolderPath(occ, managingGroup.fileName)}
+                      >
+                        Path: {formatFolderPath(occ, managingGroup.fileName)}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div style={ds.modalFooter}>
+              <button
+                type="button"
+                className="dl-ghost"
+                style={ds.backBtn}
+                onClick={() => setManagingGroup(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="dl-btn"
+                style={ds.doneBtn}
+                onClick={handleSaveManage}
+              >
+                Keep Selected Copy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -834,5 +976,121 @@ const ds = {
     cursor: "pointer",
     fontFamily: "inherit",
     boxShadow: "0 4px 14px rgba(35,181,181,0.28)",
+  },
+
+  // Manage Copies Modal
+  modalOverlay: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(3,7,18,0.72)",
+    backdropFilter: "blur(2px)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 16,
+    zIndex: 55,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 460,
+    maxHeight: "90%",
+    display: "flex",
+    flexDirection: "column",
+    background:
+      "linear-gradient(168deg, #13233d 0%, #0d1a2e 62%, #0b1626 100%)",
+    border: "1px solid rgba(255,255,255,0.09)",
+    borderRadius: 14,
+    boxShadow:
+      "0 28px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(35,181,181,0.14)",
+    padding: "16px 18px",
+  },
+  modalHeader: {
+    display: "flex",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 8,
+  },
+  modalTitle: {
+    fontSize: 15.5,
+    fontWeight: 800,
+    color: "#f8fafc",
+  },
+  modalSub: {
+    fontSize: 11.5,
+    color: "#5eead4",
+    marginTop: 2,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  modalClose: {
+    background: "rgba(255,255,255,0.05)",
+    border: "1px solid rgba(255,255,255,0.09)",
+    color: "#94a3b8",
+    borderRadius: 8,
+    width: 28,
+    height: 28,
+    fontSize: 12,
+    cursor: "pointer",
+    flexShrink: 0,
+    fontFamily: "inherit",
+  },
+  modalHint: {
+    fontSize: 11.5,
+    color: "#94a3b8",
+    lineHeight: 1.5,
+    marginBottom: 10,
+  },
+  modalList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+    maxHeight: 250,
+    paddingRight: 2,
+  },
+  choiceRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "10px 12px",
+    borderRadius: 10,
+    background: "rgba(255,255,255,0.025)",
+    border: "1px solid rgba(255,255,255,0.07)",
+    cursor: "pointer",
+  },
+  choiceRowActive: {
+    background: "rgba(35,181,181,0.12)",
+    borderColor: "rgba(35,181,181,0.5)",
+  },
+  choiceTop: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    minWidth: 0,
+  },
+  choiceCard: {
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: "#f1f5f9",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  choicePath: {
+    fontSize: 10.5,
+    color: "#64748b",
+    marginTop: 4,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  modalFooter: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 14,
+    paddingTop: 12,
+    borderTop: "1px solid rgba(255,255,255,0.07)",
   },
 };

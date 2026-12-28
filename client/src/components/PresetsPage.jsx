@@ -84,8 +84,8 @@ export default function PresetsPage({
 
         {/* ── Info banner ── */}
         <div style={ps.infoBanner}>
-          Presets are saved privately to your Trello account for this board
-          using Trello local member storage.
+          Presets are saved privately to your Trello account for this board.
+
         </div>
 
         {/* ── Empty State ── */}
@@ -154,7 +154,7 @@ export default function PresetsPage({
 
               const typeSummary =
                 !cfg.selectedTypes?.length ||
-                cfg.selectedTypes.length === allTypeCount
+                  cfg.selectedTypes.length === allTypeCount
                   ? "All file types"
                   : cfg.selectedTypes.join(", ");
 
@@ -232,32 +232,32 @@ export default function PresetsPage({
                     memberNames.length > 0 ||
                     cardName ||
                     cfg.selectedDue?.length > 0) && (
-                    <div style={ps.facetRow}>
-                      {listNames.length > 0 && (
-                        <span style={ps.facetPill}>
-                          Lists: {listNames.join(", ")}
-                        </span>
-                      )}
-                      {labelNames.length > 0 && (
-                        <span style={ps.facetPill}>
-                          Labels: {labelNames.join(", ")}
-                        </span>
-                      )}
-                      {memberNames.length > 0 && (
-                        <span style={ps.facetPill}>
-                          Members: {memberNames.join(", ")}
-                        </span>
-                      )}
-                      {cardName && (
-                        <span style={ps.facetPill}>Card: {cardName}</span>
-                      )}
-                      {cfg.selectedDue?.length > 0 && (
-                        <span style={ps.facetPill}>
-                          Due: {cfg.selectedDue.join(", ")}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                      <div style={ps.facetRow}>
+                        {listNames.length > 0 && (
+                          <span style={ps.facetPill}>
+                            Lists: {listNames.join(", ")}
+                          </span>
+                        )}
+                        {labelNames.length > 0 && (
+                          <span style={ps.facetPill}>
+                            Labels: {labelNames.join(", ")}
+                          </span>
+                        )}
+                        {memberNames.length > 0 && (
+                          <span style={ps.facetPill}>
+                            Members: {memberNames.join(", ")}
+                          </span>
+                        )}
+                        {cardName && (
+                          <span style={ps.facetPill}>Card: {cardName}</span>
+                        )}
+                        {cfg.selectedDue?.length > 0 && (
+                          <span style={ps.facetPill}>
+                            Due: {cfg.selectedDue.join(", ")}
+                          </span>
+                        )}
+                      </div>
+                    )}
                 </div>
               );
             })}

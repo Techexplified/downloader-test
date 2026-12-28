@@ -1872,6 +1872,20 @@ function DownloaderScreen({
                 boardName={board.name || "Product Board"}
                 groups={duplicateGroups}
                 isMockData={usingMockDuplicates}
+                excludedIds={excludedIds}
+                splitByList={splitByList}
+                splitByCard={splitByCard}
+                onChooseKeptCopy={(group, keptOccId) => {
+                  const otherIds = group.occurrences
+                    .map((o) => o.id)
+                    .filter((id) => id !== keptOccId);
+                  setExcludedIds((prev) => {
+                    const withoutGroup = prev.filter(
+                      (id) => id !== keptOccId && !otherIds.includes(id),
+                    );
+                    return [...withoutGroup, ...otherIds];
+                  });
+                }}
                 onBackToHome={() => onTabChange("home")}
               />
             ) : activeTab === "presets" ? (
