@@ -13,6 +13,50 @@ const DONUT_COLORS = [
   "#4ade80", // Spreadsheets / green
 ];
 
+const REPORTS_LS_KEY = "td_export_reports_v1";
+
+function readReportsMap() {
+  try {
+    const raw = window.localStorage.getItem(REPORTS_LS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeReportsMap(map) {
+  try {
+    window.localStorage.setItem(REPORTS_LS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadBoardReports(boardId, boardName = "Product Board") {
+  const key = boardId || "local";
+  const saved = readReportsMap()[key];
+  if (Array.isArray(saved) && saved.length > 0) {
+    return saved;
+  }
+  return createSeedReports(boardName);
+}
+
+export function saveBoardReport(boardId, report, fallbackBoardName) {
+  const key = boardId || "local";
+  const map = readReportsMap();
+  const existing = Array.isArray(map[key]) && map[key].length > 0
+    ? map[key]
+    : createSeedReports(fallbackBoardName || report.boardName || "Product Board");
+  const next = [report, ...existing.filter((r) => r.id !== report.id)].slice(
+    0,
+    50,
+  );
+  map[key] = next;
+  writeReportsMap(map);
+  return next;
+}
+
 export function nowMs() {
   return Date.now();
 }

@@ -6,7 +6,9 @@ import IncrementalDownloadPage from "./components/IncrementalDownloadPage.jsx";
 import {
   buildExportReportFromRun,
   createSeedReports,
+  loadBoardReports,
   nowMs,
+  saveBoardReport,
 } from "./services/exportReports.js";
 import {
   createSeedDuplicates,
@@ -1435,7 +1437,7 @@ function DownloaderScreen({
 
       setProgress(100);
       pdf.save("trello-images.pdf");
-      onExportComplete?.(
+      await onExportComplete?.(
         buildExportReportFromRun({
           boardId: board.id,
           boardName: board.name,
@@ -1458,7 +1460,7 @@ function DownloaderScreen({
     }
   };
 
- const handleDownloadManifest = () => {
+  const handleDownloadManifest = async () => {
     if (selected.length === 0) {
       setError("No attachments match the current filters.");
       return;
@@ -1466,7 +1468,7 @@ function DownloaderScreen({
     setError(null);
     const csv = buildManifestCsv(selected);
     downloadBlob(csv, "trello-attachments-manifest.csv", "text/csv;charset=utf-8");
-    onExportComplete?.(
+    await onExportComplete?.(
       buildExportReportFromRun({
         boardId: board.id,
         boardName: board.name,
@@ -1482,7 +1484,7 @@ function DownloaderScreen({
     );
   };
 
-  const handleDownloadIndex = () => {
+  const handleDownloadIndex = async () => {
     if (selected.length === 0) {
       setError("No attachments match the current filters.");
       return;
@@ -1490,7 +1492,7 @@ function DownloaderScreen({
     setError(null);
     const html = buildIndexHtml(selected);
     downloadBlob(html, "trello-attachments-index.html", "text/html;charset=utf-8");
-    onExportComplete?.(
+    await onExportComplete?.(
       buildExportReportFromRun({
         boardId: board.id,
         boardName: board.name,
@@ -1584,7 +1586,7 @@ function DownloaderScreen({
             : splitByCard
               ? "By Card"
               : "Flat";
-      onExportComplete?.(
+      await onExportComplete?.(
         buildExportReportFromRun({
           boardId: board.id,
           boardName: board.name,
@@ -1627,9 +1629,10 @@ function DownloaderScreen({
     ? createSeedDuplicates(board.name || "Product Board")
     : liveDuplicates;
 
-  const incrementalItems = usingMockDuplicates
-    ? createSeedIncrementalAttachments()
-    : getIncrementalAttachments(attachments, incrementalState);
+  const incrementalItems = getIncrementalAttachments(
+    usingMockDuplicates ? createSeedIncrementalAttachments() : attachments,
+    incrementalState,
+  );
 
   const handleCancel = () => {
     abortRef.current?.abort();
@@ -2665,6 +2668,9 @@ export default function App() {
             loadBoardPresets(null, "local"),
             loadIncrementalState(null, "local"),
           ]);
+          const localReports = loadBoardReports("local", "Product Board");
+          setReports(localReports);
+          setSelectedReportId(localReports[0]?.id || "exp_seed_1");
           setPresets(localPresets);
           setIncrementalState(localInc);
           setAuthorized(true);
@@ -2709,11 +2715,12 @@ export default function App() {
         members,
         cards,
       });
-      setReports((prev) =>
-        prev.some((r) => !r.isMock)
-          ? prev
-          : createSeedReports(boardRef.name || "Current Board"),
+      const boardReports = loadBoardReports(
+        boardRef.id,
+        boardRef.name || "Current Board",
       );
+      setReports(boardReports);
+      setSelectedReportId(boardReports[0]?.id || "exp_seed_1");
       const [memberPresets, incState] = await Promise.all([
         loadBoardPresets(trello, boardRef.id),
         loadIncrementalState(trello, boardRef.id),
@@ -2829,7 +2836,12 @@ export default function App() {
       />
     );
   const handleExportComplete = async (newReport, exportedItemIds = []) => {
-    setReports((prev) => [newReport, ...prev]);
+    const nextReports = saveBoardReport(
+      board.id || "local",
+      newReport,
+      board.name || "Product Board",
+    );
+    setReports(nextReports);
     setSelectedReportId(newReport.id);
     const nextInc = await recordBoardExport(
       tRef.current,
