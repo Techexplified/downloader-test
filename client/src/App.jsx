@@ -5,7 +5,6 @@ import PresetsPage from "./components/PresetsPage.jsx";
 import IncrementalDownloadPage from "./components/IncrementalDownloadPage.jsx";
 import {
   buildExportReportFromRun,
-  createSeedReports,
   loadBoardReports,
   nowMs,
   saveBoardReport,
@@ -1175,7 +1174,9 @@ function DownloaderScreen({
   onTabChange,
   reports,
   selectedReportId,
+  reportsLoading,
   onSelectReport,
+  onRefreshReports,
   onExportComplete,
   presets,
   onSavePreset,
@@ -1915,7 +1916,9 @@ function DownloaderScreen({
                 boardName={board.name || "Product Board"}
                 reports={reports}
                 selectedReportId={selectedReportId}
+                loading={reportsLoading}
                 onSelectReport={onSelectReport}
+                onRefresh={onRefreshReports}
                 onSaveAsPreset={openSavePresetModal}
                 onBackToHome={() => onTabChange("home")}
               />
@@ -2642,8 +2645,9 @@ export default function App() {
     cards: [],
   });
   const [activeTab, setActiveTab] = useState("home");
-  const [reports, setReports] = useState(() => createSeedReports("Product Board"));
-  const [selectedReportId, setSelectedReportId] = useState("exp_seed_1");
+  const [reports, setReports] = useState([]);
+  const [selectedReportId, setSelectedReportId] = useState("");
+  const [reportsLoading, setReportsLoading] = useState(false);
   const [presets, setPresets] = useState([]);
   const [incrementalState, setIncrementalState] = useState({
     lastExportedAt: null,
@@ -2664,13 +2668,13 @@ export default function App() {
           appName: "Downloader",
         });
         if (!trello) {
-          const [localPresets, localInc] = await Promise.all([
+          const [localPresets, localInc, localReports] = await Promise.all([
             loadBoardPresets(null, "local"),
             loadIncrementalState(null, "local"),
+            loadBoardReports("local", null),
           ]);
-          const localReports = loadBoardReports("local", "Product Board");
           setReports(localReports);
-          setSelectedReportId(localReports[0]?.id || "exp_seed_1");
+          setSelectedReportId(localReports[0]?.id || "");
           setPresets(localPresets);
           setIncrementalState(localInc);
           setAuthorized(true);
@@ -2715,16 +2719,15 @@ export default function App() {
         members,
         cards,
       });
-      const boardReports = loadBoardReports(
-        boardRef.id,
-        boardRef.name || "Current Board",
-      );
-      setReports(boardReports);
-      setSelectedReportId(boardReports[0]?.id || "exp_seed_1");
-      const [memberPresets, incState] = await Promise.all([
+      setReportsLoading(true);
+      const [boardReports, memberPresets, incState] = await Promise.all([
+        loadBoardReports(boardRef.id, tok),
         loadBoardPresets(trello, boardRef.id),
         loadIncrementalState(trello, boardRef.id),
       ]);
+      setReports(boardReports);
+      setSelectedReportId(boardReports[0]?.id || "");
+      setReportsLoading(false);
       setPresets(memberPresets);
       setIncrementalState(incState);
       setError(null);
@@ -2835,11 +2838,21 @@ export default function App() {
         message={error}
       />
     );
+  const handleRefreshReports = async () => {
+    setReportsLoading(true);
+    const next = await loadBoardReports(board.id || "local", token);
+    setReports(next);
+    setSelectedReportId((curr) =>
+      next.some((r) => r.id === curr) ? curr : next[0]?.id || "",
+    );
+    setReportsLoading(false);
+  };
+
   const handleExportComplete = async (newReport, exportedItemIds = []) => {
-    const nextReports = saveBoardReport(
+    const nextReports = await saveBoardReport(
       board.id || "local",
+      token,
       newReport,
-      board.name || "Product Board",
     );
     setReports(nextReports);
     setSelectedReportId(newReport.id);
@@ -2896,7 +2909,9 @@ export default function App() {
       onTabChange={setActiveTab}
       reports={reports}
       selectedReportId={selectedReportId}
+      reportsLoading={reportsLoading}
       onSelectReport={setSelectedReportId}
+      onRefreshReports={handleRefreshReports}
       onExportComplete={handleExportComplete}
       presets={presets}
       onSavePreset={handleSavePreset}

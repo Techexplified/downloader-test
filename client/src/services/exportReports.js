@@ -33,28 +33,71 @@ function writeReportsMap(map) {
   }
 }
 
-export function loadBoardReports(boardId, boardName = "Product Board") {
+export async function loadBoardReports(boardId, token) {
   const key = boardId || "local";
-  const saved = readReportsMap()[key];
-  if (Array.isArray(saved) && saved.length > 0) {
-    return saved;
+  if (boardId && token) {
+    try {
+      const res = await fetch(
+        `/api/reports?boardId=${encodeURIComponent(boardId)}`,
+        {
+          headers: { "x-trello-token": token },
+        },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const serverReports = Array.isArray(data?.reports) ? data.reports : [];
+        const map = readReportsMap();
+        map[key] = serverReports;
+        writeReportsMap(map);
+        return serverReports;
+      }
+    } catch {
+      // Fallback to local cache when /api/reports is unreachable (e.g. plain vite dev)
+    }
   }
-  return createSeedReports(boardName);
+  const saved = readReportsMap()[key];
+  return Array.isArray(saved) ? saved : [];
 }
 
-export function saveBoardReport(boardId, report, fallbackBoardName) {
+export async function saveBoardReport(boardId, token, report) {
   const key = boardId || "local";
   const map = readReportsMap();
-  const existing = Array.isArray(map[key]) && map[key].length > 0
-    ? map[key]
-    : createSeedReports(fallbackBoardName || report.boardName || "Product Board");
-  const next = [report, ...existing.filter((r) => r.id !== report.id)].slice(
-    0,
-    50,
-  );
-  map[key] = next;
+  const existing = Array.isArray(map[key]) ? map[key] : [];
+  const localNext = [
+    report,
+    ...existing.filter((r) => r.id !== report.id),
+  ].slice(0, 100);
+  map[key] = localNext;
   writeReportsMap(map);
-  return next;
+
+  if (boardId && token) {
+    try {
+      const res = await fetch(
+        `/api/reports?boardId=${encodeURIComponent(boardId)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-trello-token": token,
+          },
+          body: JSON.stringify(report),
+        },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.reports)) {
+          const updatedMap = readReportsMap();
+          updatedMap[key] = data.reports;
+          writeReportsMap(updatedMap);
+          return data.reports;
+        }
+      }
+    } catch {
+      // Local cache already saved above
+    }
+  }
+
+  return localNext;
 }
 
 export function nowMs() {
@@ -194,86 +237,4 @@ export function buildExportReportFromRun({
     folderPreview,
     isLiveSession: true,
   };
-}
-
-/**
- * Sample board download history shown until the backend API is connected.
- */
-export function createSeedReports(boardName = "Product Board") {
-  const cleanBoard = boardName.replace(/\s+/g, "");
-  return [
-    {
-      id: "exp_seed_1",
-      boardId: "seed",
-      boardName,
-      status: "completed",
-      fileName: `${cleanBoard}_Attachments_12Mar2025.zip`,
-      format: "ZIP",
-      folderStructure: "By List",
-      exportedAt: "2025-03-12T16:27:00.000Z",
-      durationSeconds: 24,
-      exportType: "Full Export",
-      fileCount: 8,
-      totalBytes: 1153433,
-      typeBreakdown: [
-        { label: "Images", count: 4, percent: 50, color: "#23B5B5" },
-        { label: "PDFs", count: 2, percent: 25, color: "#f87171" },
-        { label: "Documents", count: 1, percent: 12, color: "#38bdf8" },
-        { label: "Others", count: 1, percent: 12, color: "#fbbf24" },
-      ],
-      rootFolder: `${cleanBoard}_Attachments_12Mar2025`,
-      folderPreview: [
-        { name: "To Do", fileCount: 3 },
-        { name: "In Progress", fileCount: 3 },
-        { name: "Done", fileCount: 2 },
-      ],
-      isMock: true,
-    },
-    {
-      id: "exp_seed_2",
-      boardId: "seed",
-      boardName,
-      status: "completed",
-      fileName: `${cleanBoard}_DesignAssets_08Mar2025.zip`,
-      format: "ZIP",
-      folderStructure: "By Card",
-      exportedAt: "2025-03-08T11:15:00.000Z",
-      durationSeconds: 18,
-      exportType: "Filtered Export",
-      fileCount: 14,
-      totalBytes: 4823449,
-      typeBreakdown: [
-        { label: "Images", count: 9, percent: 64, color: "#23B5B5" },
-        { label: "PDFs", count: 3, percent: 21, color: "#f87171" },
-        { label: "Design files", count: 2, percent: 15, color: "#c084fc" },
-      ],
-      rootFolder: `${cleanBoard}_DesignAssets_08Mar2025`,
-      folderPreview: [
-        { name: "Homepage Redesign", fileCount: 6 },
-        { name: "Brand Guidelines", fileCount: 5 },
-        { name: "App Icons", fileCount: 3 },
-      ],
-      isMock: true,
-    },
-    {
-      id: "exp_seed_3",
-      boardId: "seed",
-      boardName,
-      status: "completed",
-      fileName: `${cleanBoard}_Images_02Mar2025.pdf`,
-      format: "PDF",
-      folderStructure: "Flat",
-      exportedAt: "2025-03-02T09:40:00.000Z",
-      durationSeconds: 11,
-      exportType: "Images PDF",
-      fileCount: 6,
-      totalBytes: 2411724,
-      typeBreakdown: [
-        { label: "Images", count: 6, percent: 100, color: "#23B5B5" },
-      ],
-      rootFolder: `${cleanBoard}_Images_02Mar2025`,
-      folderPreview: [{ name: "All Selected Images", fileCount: 6 }],
-      isMock: true,
-    },
-  ];
 }

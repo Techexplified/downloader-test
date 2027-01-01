@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   downloadReportCsv,
   formatBytesShort,
@@ -73,41 +72,39 @@ export default function ExportReportPage({
   boardName,
   reports,
   selectedReportId,
+  loading,
   onSelectReport,
+  onRefresh,
   onSaveAsPreset,
   onBackToHome,
 }) {
-  const [notice, setNotice] = useState(null);
-
   const activeReport =
     reports.find((r) => r.id === selectedReportId) || reports[0] || null;
 
-  const showNotice = (msg) => {
-    setNotice(msg);
-    setTimeout(() => {
-      setNotice((curr) => (curr === msg ? null : curr));
-    }, 3500);
-  };
-
   if (!activeReport) {
     return (
-      <div className="dl-scroll" style={rs.pageBody}>
-        <div style={rs.emptyState}>
-          <div style={{ fontSize: 28, marginBottom: 8 }}>📋</div>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#f1f5f9" }}>
-            No exports recorded on this board yet
+      <div style={rs.container}>
+        <div className="dl-scroll" style={rs.pageBody}>
+          <div style={rs.emptyState}>
+            <div style={{ fontSize: 28, marginBottom: 8 }}>📋</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#f1f5f9" }}>
+              {loading
+                ? "Loading export history…"
+                : "No exports recorded on this board yet"}
+            </div>
+            <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 4 }}>
+              Run a download from Home or Incremental to record your first
+              export report with date and time.
+            </div>
+            <button
+              type="button"
+              className="dl-btn"
+              style={{ ...rs.primaryBtn, marginTop: 16 }}
+              onClick={onBackToHome}
+            >
+              ← Go to Home
+            </button>
           </div>
-          <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 4 }}>
-            Run a download from Home to generate your first export report.
-          </div>
-          <button
-            type="button"
-            className="dl-btn"
-            style={{ ...rs.primaryBtn, marginTop: 16 }}
-            onClick={onBackToHome}
-          >
-            ← Go to Home
-          </button>
         </div>
       </div>
     );
@@ -139,11 +136,22 @@ export default function ExportReportPage({
             <span style={rs.historyTitle}>
               Board Downloads ({reports.length})
             </span>
-            <span style={rs.historyHint}>
-              {reports.some((r) => r.isMock)
-                ? "Includes sample data · Backend sync coming soon"
-                : "Click any download to inspect its report"}
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={rs.historyHint}>
+                Click any export to inspect its summary
+              </span>
+              {onRefresh && (
+                <button
+                  type="button"
+                  className="dl-ghost"
+                  style={rs.refreshBtn}
+                  onClick={onRefresh}
+                  disabled={loading}
+                >
+                  {loading ? "Refreshing…" : "Refresh"}
+                </button>
+              )}
+            </div>
           </div>
           <div style={rs.historyTableWrap}>
             {reports.map((rep) => {
@@ -196,26 +204,12 @@ export default function ExportReportPage({
               type="button"
               className="dl-btn"
               style={rs.primaryBtn}
-              onClick={() =>
-                showNotice(
-                  "Re-downloading historical archives will be enabled once backend storage is connected.",
-                )
-              }
-            >
-              ⬇ Download {activeReport.format}
-            </button>
-            <button
-              type="button"
-              className="dl-ghost"
-              style={rs.secondaryBtn}
               onClick={() => downloadReportCsv(activeReport)}
             >
               📄 Download Report (CSV)
             </button>
           </div>
         </div>
-
-        {notice && <div style={rs.noticeBanner}>ℹ {notice}</div>}
 
         {/* ── 3-Row Detail Stack ── */}
         <div style={rs.grid3}>
@@ -510,6 +504,17 @@ const rs = {
   historyHint: {
     fontSize: 11,
     color: "#64748b",
+  },
+  refreshBtn: {
+    background: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.1)",
+    color: "#cbd5e1",
+    borderRadius: 7,
+    padding: "3px 9px",
+    fontSize: 11,
+    fontWeight: 600,
+    cursor: "pointer",
+    fontFamily: "inherit",
   },
   historyTableWrap: {
     display: "flex",
