@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import ExportReportPage from "./components/ExportReportPage.jsx";
 import DuplicateSummaryPage from "./components/DuplicateSummaryPage.jsx";
 import PresetsPage from "./components/PresetsPage.jsx";
+import IncrementalDownloadPage from "./components/IncrementalDownloadPage.jsx";
 import {
   buildExportReportFromRun,
   createSeedReports,
@@ -17,6 +18,14 @@ import {
   loadBoardPresets,
   saveBoardPreset,
 } from "./services/presets.js";
+import {
+  createSeedIncrementalAttachments,
+  getIncrementalAttachments,
+  loadIncrementalState,
+  recordBoardExport,
+  resetIncrementalState,
+} from "./services/incrementalDownload.js";
+import { executeZipPlan, planZipExport } from "./services/zipExport.js";
 
 // ─── Trello MIME → friendly category ────────────────────────────────────────
 const FILE_TYPES = {
@@ -1169,6 +1178,8 @@ function DownloaderScreen({
   presets,
   onSavePreset,
   onDeletePreset,
+  incrementalState,
+  onResetIncrementalBaseline,
 }) {
   // The list of types included in the download. Every type starts included and
   // each checkbox independently adds or removes its own type, so any
@@ -1436,6 +1447,7 @@ function DownloaderScreen({
           isFiltered: filtersActive || excludedIds.length > 0,
           getCategory,
         }),
+        imagesOnly.map((a) => a.id),
       );
     } catch (err) {
       if (err.name !== "AbortError")
@@ -1466,6 +1478,7 @@ function DownloaderScreen({
         isFiltered: filtersActive || excludedIds.length > 0,
         getCategory,
       }),
+      selected.map((a) => a.id),
     );
   };
 
@@ -1489,15 +1502,17 @@ function DownloaderScreen({
         isFiltered: filtersActive || excludedIds.length > 0,
         getCategory,
       }),
+      selected.map((a) => a.id),
     );
   };
 
-  const handleDownload = async () => {
-    if (outputFormat === "images-pdf") return handleDownloadImagesAsPdf();
-    if (outputFormat === "csv-manifest") return handleDownloadManifest();
-    if (outputFormat === "html-index") return handleDownloadIndex();
-    if (selected.length === 0) {
-      setError("No attachments match the current filters.");
+  const runZipDownload = async (
+    itemsToDownload,
+    zipFileName = "trello-attachments.zip",
+    isFilteredRun = false,
+  ) => {
+    if (itemsToDownload.length === 0) {
+      setError("No attachments match the current selection.");
       return;
     }
     setError(null);
@@ -1507,64 +1522,40 @@ function DownloaderScreen({
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const JSZip = await loadJSZip();
-      const zip = new JSZip();
-      const safe = (name) =>
-        (name || "file").replace(/[/\\?%*:|"<>\x00]/g, "_").slice(0, 200);
-      let done = 0;
-      let skippedCount = 0;
-      await Promise.all(
-        selected.map(async (att) => {
-          let folder = "";
-          if (splitByList) folder = safe(att.listName) + "/";
-          if (splitByCard) folder += safe(att.cardName) + "/";
-
-          // Only Trello-hosted attachments can be fetched through the proxy.
-          // External links (Drive, Dropbox, etc.) can't be authorized this way.
-          if (
-            !att.url?.startsWith("https://trello.com") &&
-            !att.url?.startsWith("https://attachments.trello.com")
-          ) {
-            skippedCount++;
-            done++;
-            setProgress(Math.round((done / selected.length) * 90));
-            return;
-          }
-
-          try {
-            const proxyUrl = `/api/proxy?token=${token}&url=${encodeURIComponent(att.url)}`;
-            const res = await fetch(proxyUrl, { signal: controller.signal });
-            if (!res.ok) {
-              skippedCount++;
-              done++;
-              setProgress(Math.round((done / selected.length) * 90));
-              return;
-            }
-            const blob = await res.blob();
-            const filename = folder + safe(att.name || att.id);
-            if (skipDuplicates && zip.files[filename]) {
-              done++;
-              setProgress(Math.round((done / selected.length) * 90));
-              return;
-            }
-            zip.file(filename, blob);
-            done++;
-            setProgress(Math.round((done / selected.length) * 90));
-          } catch (err) {
-            if (err.name !== "AbortError") {
-              skippedCount++;
-              done++;
-              setProgress(Math.round((done / selected.length) * 90));
-            } else {
-              throw err; // let cancel still propagate
-            }
-          }
-        }),
+      const { entries, skippedDuplicateCount } = planZipExport(
+        itemsToDownload,
+        {
+          skipDuplicates,
+          splitByList,
+          splitByCard,
+        },
       );
 
-      if (skippedCount > 0) {
+      if (entries.length === 0) {
+        setError("No attachments could be included in the ZIP.");
+        return;
+      }
+
+      const JSZip = await loadJSZip();
+      const zip = new JSZip();
+
+      const { includedItems, failedCount } = await executeZipPlan({
+        entries,
+        zip,
+        fetchBlob: (att) => fetchAttachmentBlob(att, controller),
+        onProgress: (pct) => setProgress(pct),
+      });
+
+      if (includedItems.length === 0) {
+        setError(
+          "None of the selected attachments could be downloaded (external links or unavailable files).",
+        );
+        return;
+      }
+
+      if (failedCount > 0) {
         console.log(
-          `Skipped ${skippedCount} attachment(s) that couldn't be downloaded.`,
+          `Skipped ${failedCount} attachment(s) that couldn't be downloaded.`,
         );
       }
       setProgress(95);
@@ -1580,7 +1571,7 @@ function DownloaderScreen({
       const url = URL.createObjectURL(content);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "trello-attachments.zip";
+      a.download = zipFileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1597,14 +1588,17 @@ function DownloaderScreen({
         buildExportReportFromRun({
           boardId: board.id,
           boardName: board.name,
-          items: selected,
+          items: includedItems,
           format: "ZIP",
-          fileName: "trello-attachments.zip",
+          fileName: zipFileName,
           folderStructure,
           durationSeconds: Math.round((nowMs() - startedAt) / 1000),
-          isFiltered: filtersActive || excludedIds.length > 0,
+          isFiltered: isFilteredRun,
           getCategory,
+          skippedDuplicatesCount,
+          failedCount,
         }),
+        itemsToDownload.map((item) => item.id),
       );
     } catch (err) {
       if (err.name !== "AbortError") {
@@ -1616,11 +1610,26 @@ function DownloaderScreen({
     }
   };
 
+  const handleDownload = async () => {
+    if (outputFormat === "images-pdf") return handleDownloadImagesAsPdf();
+    if (outputFormat === "csv-manifest") return handleDownloadManifest();
+    if (outputFormat === "html-index") return handleDownloadIndex();
+    return runZipDownload(
+      selected,
+      "trello-attachments.zip",
+      filtersActive || excludedIds.length > 0,
+    );
+  };
+
   const liveDuplicates = findDuplicateGroups(attachments, getCategory);
   const usingMockDuplicates = !token && attachments.length === 0;
   const duplicateGroups = usingMockDuplicates
     ? createSeedDuplicates(board.name || "Product Board")
     : liveDuplicates;
+
+  const incrementalItems = usingMockDuplicates
+    ? createSeedIncrementalAttachments()
+    : getIncrementalAttachments(attachments, incrementalState);
 
   const handleCancel = () => {
     abortRef.current?.abort();
@@ -1848,6 +1857,46 @@ function DownloaderScreen({
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => onTabChange("incremental-download")}
+              style={{
+                ...s.navItem,
+                ...(activeTab === "incremental-download"
+                  ? s.navItemActive
+                  : null),
+              }}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={s.navIcon}
+                aria-hidden="true"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span style={{ flex: 1, textAlign: "left" }}>Incremental</span>
+              {incrementalItems.length > 0 && (
+                <span
+                  style={{
+                    ...s.navBadge,
+                    ...(activeTab === "incremental-download"
+                      ? s.navBadgeActive
+                      : null),
+                  }}
+                >
+                  {incrementalItems.length}
+                </span>
+              )}
+            </button>
 
             <div style={s.sidebarFooter}>
               <div style={s.sidebarBoardLabel}>Active Board</div>
@@ -1896,6 +1945,26 @@ function DownloaderScreen({
                 onApplyPreset={handleApplyPreset}
                 onDeletePreset={onDeletePreset}
                 onOpenSaveModal={openSavePresetModal}
+                onBackToHome={() => onTabChange("home")}
+              />
+            ) : activeTab === "incremental-download" ? (
+              <IncrementalDownloadPage
+                boardName={board.name || "Product Board"}
+                items={incrementalItems}
+                incrementalState={incrementalState}
+                isMockData={usingMockDuplicates}
+                getCategory={getCategory}
+                downloading={downloading}
+                progress={progress}
+                error={error}
+                onDownloadIncremental={(chosenItems) =>
+                  runZipDownload(
+                    chosenItems,
+                    "trello-incremental-attachments.zip",
+                    true,
+                  )
+                }
+                onResetBaseline={onResetIncrementalBaseline}
                 onBackToHome={() => onTabChange("home")}
               />
             ) : (
@@ -2573,6 +2642,12 @@ export default function App() {
   const [reports, setReports] = useState(() => createSeedReports("Product Board"));
   const [selectedReportId, setSelectedReportId] = useState("exp_seed_1");
   const [presets, setPresets] = useState([]);
+  const [incrementalState, setIncrementalState] = useState({
+    lastExportedAt: null,
+    lastExportFileName: null,
+    lastExportCount: 0,
+    exportedIds: [],
+  });
   const [token, setToken] = useState(null);
   const [initLoading, setInitLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -2586,8 +2661,12 @@ export default function App() {
           appName: "Downloader",
         });
         if (!trello) {
-          const localPresets = await loadBoardPresets(null, "local");
+          const [localPresets, localInc] = await Promise.all([
+            loadBoardPresets(null, "local"),
+            loadIncrementalState(null, "local"),
+          ]);
           setPresets(localPresets);
+          setIncrementalState(localInc);
           setAuthorized(true);
           setInitLoading(false);
           return;
@@ -2635,8 +2714,12 @@ export default function App() {
           ? prev
           : createSeedReports(boardRef.name || "Current Board"),
       );
-      const memberPresets = await loadBoardPresets(trello, boardRef.id);
+      const [memberPresets, incState] = await Promise.all([
+        loadBoardPresets(trello, boardRef.id),
+        loadIncrementalState(trello, boardRef.id),
+      ]);
       setPresets(memberPresets);
+      setIncrementalState(incState);
       setError(null);
     } catch (err) {
       // A stored token stays "authorized" even after it stops working — most
@@ -2745,9 +2828,26 @@ export default function App() {
         message={error}
       />
     );
-  const handleExportComplete = (newReport) => {
+  const handleExportComplete = async (newReport, exportedItemIds = []) => {
     setReports((prev) => [newReport, ...prev]);
     setSelectedReportId(newReport.id);
+    const nextInc = await recordBoardExport(
+      tRef.current,
+      board.id || "local",
+      {
+        exportedItemIds,
+        fileName: newReport.fileName,
+      },
+    );
+    setIncrementalState(nextInc);
+  };
+
+  const handleResetIncrementalBaseline = async () => {
+    const reset = await resetIncrementalState(
+      tRef.current,
+      board.id || "local",
+    );
+    setIncrementalState(reset);
   };
 
   const handleSavePreset = async ({ name, config }) => {
@@ -2789,6 +2889,8 @@ export default function App() {
       presets={presets}
       onSavePreset={handleSavePreset}
       onDeletePreset={handleDeletePreset}
+      incrementalState={incrementalState}
+      onResetIncrementalBaseline={handleResetIncrementalBaseline}
     />
   );
 }

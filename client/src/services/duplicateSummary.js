@@ -4,6 +4,7 @@
 //   POST /api/boards/:boardId/duplicates/clean  -> remove selected duplicate copies
 
 import { formatBytesShort } from "./exportReports.js";
+import { getDuplicateKey } from "./zipExport.js";
 
 function csvCell(value) {
   const str = String(value ?? "");
@@ -12,17 +13,17 @@ function csvCell(value) {
 }
 
 /**
- * Groups live board attachments that share the same filename and size
- * (or filename if size is unavailable) into duplicate groups.
+ * Groups live board attachments that share the same filename (case-insensitive)
+ * and known file size into duplicate groups. Attachments with missing sizes are
+ * never assumed to be duplicates.
  */
 export function findDuplicateGroups(attachments, getCategory) {
   if (!attachments?.length) return [];
 
   const buckets = new Map();
   for (const att of attachments) {
-    const rawName = (att.name || att.id || "").trim();
-    if (!rawName) continue;
-    const key = `${rawName.toLowerCase()}::${att.bytes || 0}`;
+    const key = getDuplicateKey(att);
+    if (!key) continue;
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(att);
   }

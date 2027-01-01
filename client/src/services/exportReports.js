@@ -64,6 +64,8 @@ export function downloadReportCsv(report) {
     ["Time Taken", formatDuration(report.durationSeconds)],
     ["Export Type", report.exportType],
     ["Total Files", report.fileCount],
+    ["Duplicates Skipped", report.skippedDuplicatesCount || 0],
+    ["Failed / Skipped External", report.failedCount || 0],
     ["Total Size (bytes)", report.totalBytes],
     [],
     ["Type Breakdown", "Count", "Percentage"],
@@ -99,6 +101,8 @@ export function buildExportReportFromRun({
   durationSeconds,
   isFiltered,
   getCategory,
+  skippedDuplicatesCount = 0,
+  failedCount = 0,
 }) {
   const totalCount = items.length;
   const totalBytes = items.reduce((sum, a) => sum + (a.bytes || 0), 0);
@@ -138,6 +142,8 @@ export function buildExportReportFromRun({
     durationSeconds: Math.max(1, durationSeconds || 1),
     exportType: isFiltered ? "Filtered Export" : "Full Export",
     fileCount: totalCount,
+    skippedDuplicatesCount,
+    failedCount,
     totalBytes,
     typeBreakdown,
     rootFolder: fileName.replace(/\.[^.]+$/, ""),

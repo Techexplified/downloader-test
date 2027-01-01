@@ -184,6 +184,10 @@ export default function ExportReportPage({
               <div style={rs.heroSub}>
                 {activeReport.fileCount} files exported in 1 {activeReport.format} (
                 {formatBytesShort(activeReport.totalBytes)})
+                {activeReport.skippedDuplicatesCount > 0 &&
+                  ` · ${activeReport.skippedDuplicatesCount} duplicate${activeReport.skippedDuplicatesCount === 1 ? "" : "s"} skipped`}
+                {activeReport.failedCount > 0 &&
+                  ` · ${activeReport.failedCount} failed`}
               </div>
             </div>
           </div>
@@ -248,6 +252,23 @@ export default function ExportReportPage({
                 label="Export Type"
                 value={activeReport.exportType}
               />
+              {(activeReport.skippedDuplicatesCount > 0 ||
+                activeReport.failedCount > 0) && (
+                <DetailRow
+                  icon="⏭"
+                  label="Skipped"
+                  value={[
+                    activeReport.skippedDuplicatesCount > 0
+                      ? `${activeReport.skippedDuplicatesCount} duplicate${activeReport.skippedDuplicatesCount === 1 ? "" : "s"}`
+                      : null,
+                    activeReport.failedCount > 0
+                      ? `${activeReport.failedCount} unavailable`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                />
+              )}
             </div>
           </div>
 
