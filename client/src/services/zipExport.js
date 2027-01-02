@@ -171,3 +171,95 @@ export async function executeZipPlan({ entries, zip, fetchBlob, onProgress }) {
     failedCount: failedItems.length,
   };
 }
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    const err = new Error("Aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+}
+
+/**
+ * Full ZIP export orchestrator: plans entries, downloads concurrently,
+ * generates the ZIP, triggers the browser download, and invokes `onComplete`
+ * only after ZIP generation and download initiation succeed.
+ */
+export async function runZipExportFlow({
+  itemsToDownload,
+  skipDuplicates = true,
+  splitByList = false,
+  splitByCard = true,
+  signal,
+  createZip,
+  fetchBlob,
+  onProgress,
+  triggerDownload,
+  onComplete,
+}) {
+  const { entries, skippedDuplicates, skippedDuplicateCount } = planZipExport(
+    itemsToDownload,
+    { skipDuplicates, splitByList, splitByCard },
+  );
+
+  if (entries.length === 0) {
+    return {
+      status: "empty_plan",
+      includedItems: [],
+      failedItems: [],
+      failedCount: 0,
+      skippedDuplicates,
+      skippedDuplicateCount,
+    };
+  }
+
+  throwIfAborted(signal);
+  const zip = await createZip();
+  throwIfAborted(signal);
+
+  const { includedItems, failedItems, failedCount } = await executeZipPlan({
+    entries,
+    zip,
+    fetchBlob,
+    onProgress,
+  });
+
+  throwIfAborted(signal);
+
+  if (includedItems.length === 0) {
+    return {
+      status: "all_failed",
+      includedItems: [],
+      failedItems,
+      failedCount,
+      skippedDuplicates,
+      skippedDuplicateCount,
+    };
+  }
+
+  onProgress?.(95);
+  const content = await zip.generateAsync(
+    {
+      type: "blob",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 },
+    },
+    ({ percent }) => onProgress?.(95 + Math.round(percent * 0.05)),
+  );
+
+  throwIfAborted(signal);
+  onProgress?.(100);
+  triggerDownload(content);
+
+  const summary = {
+    status: "completed",
+    includedItems,
+    failedItems,
+    failedCount,
+    skippedDuplicates,
+    skippedDuplicateCount,
+  };
+
+  await onComplete?.(summary);
+  return summary;
+}

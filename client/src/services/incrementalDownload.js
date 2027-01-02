@@ -8,9 +8,15 @@
 const INCREMENTAL_PLUGIN_KEY = "downloader_incremental_v1";
 const INCREMENTAL_LS_KEY = "td_incremental_state_v1";
 
+function getStorage() {
+  return globalThis.window?.localStorage ?? globalThis.localStorage ?? null;
+}
+
 function readLocalMap() {
   try {
-    const raw = window.localStorage.getItem(INCREMENTAL_LS_KEY);
+    const storage = getStorage();
+    if (!storage) return {};
+    const raw = storage.getItem(INCREMENTAL_LS_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
@@ -20,7 +26,9 @@ function readLocalMap() {
 
 function writeLocalMap(map) {
   try {
-    window.localStorage.setItem(INCREMENTAL_LS_KEY, JSON.stringify(map));
+    const storage = getStorage();
+    if (!storage) return;
+    storage.setItem(INCREMENTAL_LS_KEY, JSON.stringify(map));
   } catch {
     // Ignore quota errors
   }
@@ -78,6 +86,10 @@ export async function recordBoardExport(
   boardId,
   { exportedItemIds = [], fileName = "trello-attachments.zip" },
 ) {
+  if (!Array.isArray(exportedItemIds) || exportedItemIds.length === 0) {
+    return loadIncrementalState(trello, boardId);
+  }
+
   const key = boardId || "local";
   const nowIso = new Date().toISOString();
 

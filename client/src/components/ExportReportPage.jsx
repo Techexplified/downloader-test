@@ -195,7 +195,7 @@ export default function ExportReportPage({
                 {activeReport.skippedDuplicatesCount > 0 &&
                   ` · ${activeReport.skippedDuplicatesCount} duplicate${activeReport.skippedDuplicatesCount === 1 ? "" : "s"} skipped`}
                 {activeReport.failedCount > 0 &&
-                  ` · ${activeReport.failedCount} failed`}
+                  ` · ${activeReport.failedCount} failed (available for retry)`}
               </div>
             </div>
           </div>
@@ -246,21 +246,18 @@ export default function ExportReportPage({
                 label="Export Type"
                 value={activeReport.exportType}
               />
-              {(activeReport.skippedDuplicatesCount > 0 ||
-                activeReport.failedCount > 0) && (
+              {activeReport.skippedDuplicatesCount > 0 && (
                 <DetailRow
                   icon="⏭"
-                  label="Skipped"
-                  value={[
-                    activeReport.skippedDuplicatesCount > 0
-                      ? `${activeReport.skippedDuplicatesCount} duplicate${activeReport.skippedDuplicatesCount === 1 ? "" : "s"}`
-                      : null,
-                    activeReport.failedCount > 0
-                      ? `${activeReport.failedCount} unavailable`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
+                  label="Duplicates Skipped"
+                  value={`${activeReport.skippedDuplicatesCount} file${activeReport.skippedDuplicatesCount === 1 ? "" : "s"}`}
+                />
+              )}
+              {activeReport.failedCount > 0 && (
+                <DetailRow
+                  icon="⚠"
+                  label="Failed (Retryable)"
+                  value={`${activeReport.failedCount} file${activeReport.failedCount === 1 ? "" : "s"} — available in Incremental Download`}
                 />
               )}
             </div>

@@ -26,7 +26,7 @@ import {
   recordBoardExport,
   resetIncrementalState,
 } from "./services/incrementalDownload.js";
-import { executeZipPlan, planZipExport } from "./services/zipExport.js";
+import { runZipExportFlow } from "./services/zipExport.js";
 
 // ─── Trello MIME → friendly category ────────────────────────────────────────
 const FILE_TYPES = {
@@ -1395,10 +1395,12 @@ function DownloaderScreen({
       const jsPDF = await loadJsPDF();
       const pdf = new jsPDF({ unit: "pt" });
       let done = 0;
-      let addedCount = 0;
+      const embeddedImages = [];
+      let failedCount = 0;
 
       for (const att of imagesOnly) {
         if (att.mimeType === "image/svg+xml") {
+          failedCount++;
           done++;
           setProgress(Math.round((done / imagesOnly.length) * 90));
           continue;
@@ -1406,13 +1408,14 @@ function DownloaderScreen({
         try {
           const blob = await fetchAttachmentBlob(att, controller);
           if (!blob) {
+            failedCount++;
             done++;
             setProgress(Math.round((done / imagesOnly.length) * 90));
             continue;
           }
           const { dataUrl, width, height } = await blobToImageData(blob);
 
-          if (addedCount > 0) pdf.addPage();
+          if (embeddedImages.length > 0) pdf.addPage();
           const pageW = pdf.internal.pageSize.getWidth();
           const pageH = pdf.internal.pageSize.getHeight();
           const scale = Math.min(pageW / width, pageH / height);
@@ -1420,20 +1423,26 @@ function DownloaderScreen({
             h = height * scale;
           const format = att.mimeType === "image/png" ? "PNG" : "JPEG";
           pdf.addImage(dataUrl, format, (pageW - w) / 2, (pageH - h) / 2, w, h);
-          addedCount++;
+          embeddedImages.push(att);
         } catch (err) {
           if (err.name === "AbortError") throw err;
-          // skip images that fail to load/convert
+          failedCount++;
         }
         done++;
         setProgress(Math.round((done / imagesOnly.length) * 90));
       }
 
-      if (addedCount === 0) {
+      if (embeddedImages.length === 0) {
         setError("None of the selected images could be converted.");
         setDownloading(false);
         abortRef.current = null;
         return;
+      }
+
+      if (failedCount > 0) {
+        setError(
+          `Exported ${embeddedImages.length} image(s) to PDF, but ${failedCount} failed and remain available in Incremental Download.`,
+        );
       }
 
       setProgress(100);
@@ -1442,15 +1451,16 @@ function DownloaderScreen({
         buildExportReportFromRun({
           boardId: board.id,
           boardName: board.name,
-          items: imagesOnly,
+          items: embeddedImages,
           format: "PDF",
           fileName: "trello-images.pdf",
           folderStructure: "Flat",
           durationSeconds: Math.round((nowMs() - startedAt) / 1000),
           isFiltered: filtersActive || excludedIds.length > 0,
           getCategory,
+          failedCount,
         }),
-        imagesOnly.map((a) => a.id),
+        embeddedImages.map((a) => a.id),
       );
     } catch (err) {
       if (err.name !== "AbortError")
@@ -1481,7 +1491,7 @@ function DownloaderScreen({
         isFiltered: filtersActive || excludedIds.length > 0,
         getCategory,
       }),
-      selected.map((a) => a.id),
+      [],
     );
   };
 
@@ -1505,7 +1515,7 @@ function DownloaderScreen({
         isFiltered: filtersActive || excludedIds.length > 0,
         getCategory,
       }),
-      selected.map((a) => a.id),
+      [],
     );
   };
 
@@ -1525,60 +1535,6 @@ function DownloaderScreen({
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const { entries, skippedDuplicateCount } = planZipExport(
-        itemsToDownload,
-        {
-          skipDuplicates,
-          splitByList,
-          splitByCard,
-        },
-      );
-
-      if (entries.length === 0) {
-        setError("No attachments could be included in the ZIP.");
-        return;
-      }
-
-      const JSZip = await loadJSZip();
-      const zip = new JSZip();
-
-      const { includedItems, failedCount } = await executeZipPlan({
-        entries,
-        zip,
-        fetchBlob: (att) => fetchAttachmentBlob(att, controller),
-        onProgress: (pct) => setProgress(pct),
-      });
-
-      if (includedItems.length === 0) {
-        setError(
-          "None of the selected attachments could be downloaded (external links or unavailable files).",
-        );
-        return;
-      }
-
-      if (failedCount > 0) {
-        setError(
-          `Downloaded ${includedItems.length} file(s), but ${failedCount} attachment(s) could not be downloaded (external links or unavailable files).`,
-        );
-      }
-      setProgress(95);
-      const content = await zip.generateAsync(
-        {
-          type: "blob",
-          compression: "DEFLATE",
-          compressionOptions: { level: 6 },
-        },
-        ({ percent }) => setProgress(95 + Math.round(percent * 0.05)),
-      );
-      setProgress(100);
-      const url = URL.createObjectURL(content);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = zipFileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
       const folderStructure =
         splitByList && splitByCard
           ? "By List / Card"
@@ -1587,22 +1543,65 @@ function DownloaderScreen({
             : splitByCard
               ? "By Card"
               : "Flat";
-      await onExportComplete?.(
-        buildExportReportFromRun({
-          boardId: board.id,
-          boardName: board.name,
-          items: includedItems,
-          format: "ZIP",
-          fileName: zipFileName,
-          folderStructure,
-          durationSeconds: Math.round((nowMs() - startedAt) / 1000),
-          isFiltered: isFilteredRun,
-          getCategory,
-          skippedDuplicatesCount: skippedDuplicateCount,
+
+      const result = await runZipExportFlow({
+        itemsToDownload,
+        skipDuplicates,
+        splitByList,
+        splitByCard,
+        signal: controller.signal,
+        createZip: async () => {
+          const JSZip = await loadJSZip();
+          return new JSZip();
+        },
+        fetchBlob: (att) => fetchAttachmentBlob(att, controller),
+        onProgress: (pct) => setProgress(pct),
+        triggerDownload: (content) => {
+          const url = URL.createObjectURL(content);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = zipFileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        },
+        onComplete: async ({
+          includedItems,
           failedCount,
-        }),
-        itemsToDownload.map((item) => item.id),
-      );
+          skippedDuplicateCount,
+        }) => {
+          if (failedCount > 0) {
+            setError(
+              `Downloaded ${includedItems.length} file(s), but ${failedCount} attachment(s) could not be downloaded and remain available for retry in Incremental Download.`,
+            );
+          }
+          await onExportComplete?.(
+            buildExportReportFromRun({
+              boardId: board.id,
+              boardName: board.name,
+              items: includedItems,
+              format: "ZIP",
+              fileName: zipFileName,
+              folderStructure,
+              durationSeconds: Math.round((nowMs() - startedAt) / 1000),
+              isFiltered: isFilteredRun,
+              getCategory,
+              skippedDuplicatesCount: skippedDuplicateCount,
+              failedCount,
+            }),
+            includedItems.map((item) => item.id),
+          );
+        },
+      });
+
+      if (result.status === "empty_plan") {
+        setError("No attachments could be included in the ZIP.");
+      } else if (result.status === "all_failed") {
+        setError(
+          "None of the selected attachments could be downloaded (external links or unavailable files). They remain available in Incremental Download.",
+        );
+      }
     } catch (err) {
       if (err.name !== "AbortError") {
         setError("Download failed: " + err.message);
@@ -2866,18 +2865,20 @@ export default function App() {
       // Optimistic report already added above
     }
 
-    try {
-      const nextInc = await recordBoardExport(
-        tRef.current,
-        board.id || "local",
-        {
-          exportedItemIds,
-          fileName: newReport.fileName,
-        },
-      );
-      setIncrementalState(nextInc);
-    } catch {
-      // Best-effort incremental watermark update
+    if (Array.isArray(exportedItemIds) && exportedItemIds.length > 0) {
+      try {
+        const nextInc = await recordBoardExport(
+          tRef.current,
+          board.id || "local",
+          {
+            exportedItemIds,
+            fileName: newReport.fileName,
+          },
+        );
+        setIncrementalState(nextInc);
+      } catch {
+        // Best-effort incremental watermark update
+      }
     }
   };
 
