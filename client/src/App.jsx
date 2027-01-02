@@ -1557,8 +1557,8 @@ function DownloaderScreen({
       }
 
       if (failedCount > 0) {
-        console.log(
-          `Skipped ${failedCount} attachment(s) that couldn't be downloaded.`,
+        setError(
+          `Downloaded ${includedItems.length} file(s), but ${failedCount} attachment(s) could not be downloaded (external links or unavailable files).`,
         );
       }
       setProgress(95);
@@ -1598,7 +1598,7 @@ function DownloaderScreen({
           durationSeconds: Math.round((nowMs() - startedAt) / 1000),
           isFiltered: isFilteredRun,
           getCategory,
-          skippedDuplicatesCount,
+          skippedDuplicatesCount: skippedDuplicateCount,
           failedCount,
         }),
         itemsToDownload.map((item) => item.id),
@@ -2849,22 +2849,36 @@ export default function App() {
   };
 
   const handleExportComplete = async (newReport, exportedItemIds = []) => {
-    const nextReports = await saveBoardReport(
-      board.id || "local",
-      token,
+    setReports((prev) => [
       newReport,
-    );
-    setReports(nextReports);
+      ...prev.filter((r) => r.id !== newReport.id),
+    ]);
     setSelectedReportId(newReport.id);
-    const nextInc = await recordBoardExport(
-      tRef.current,
-      board.id || "local",
-      {
-        exportedItemIds,
-        fileName: newReport.fileName,
-      },
-    );
-    setIncrementalState(nextInc);
+
+    try {
+      const nextReports = await saveBoardReport(
+        board.id || "local",
+        token,
+        newReport,
+      );
+      setReports(nextReports);
+    } catch {
+      // Optimistic report already added above
+    }
+
+    try {
+      const nextInc = await recordBoardExport(
+        tRef.current,
+        board.id || "local",
+        {
+          exportedItemIds,
+          fileName: newReport.fileName,
+        },
+      );
+      setIncrementalState(nextInc);
+    } catch {
+      // Best-effort incremental watermark update
+    }
   };
 
   const handleResetIncrementalBaseline = async () => {
